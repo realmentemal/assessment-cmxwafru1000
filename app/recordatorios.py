@@ -42,13 +42,19 @@ def recordatorios_para(conn: sqlite3.Connection, fecha: date) -> list[dict]:
     y esperamos su respuesta: si lo rechaza, vuelve a pendiente) ni las anuladas."""
     filas = conn.execute(CONSULTA, (fecha - ATRASO_MAXIMO, fecha + AVISO_PREVIO))
 
+    # Cada fila es una cuota. Se agrupan en un recordatorio por apoderado y,
+    # dentro de él, en un bloque por colegio (cada colegio es una cuenta Toku
+    # con su propio link de pago).
     recordatorios: dict[int, dict] = {}
     for fila in filas:
+        # setdefault crea el recordatorio la primera vez que aparece el
+        # apoderado; las siguientes veces devuelve el mismo.
         recordatorio = recordatorios.setdefault(fila["apoderado_id"], {
             "apoderado": fila["apoderado"],
             "email": fila["email"],
             "colegios": {},
         })
+        # Lo mismo por colegio, dentro del recordatorio del apoderado.
         colegio = recordatorio["colegios"].setdefault(fila["colegio_id"], {
             "colegio": fila["colegio"],
             "remitente": fila["remitente"],
@@ -56,6 +62,7 @@ def recordatorios_para(conn: sqlite3.Connection, fecha: date) -> list[dict]:
             "total_clp": 0,
             "cuotas": [],
         })
+        # El total es lo que el apoderado debe pagar en ese colegio.
         colegio["total_clp"] += fila["monto_clp"]
         colegio["cuotas"].append({
             "cuota_id": fila["cuota_id"],
@@ -66,6 +73,8 @@ def recordatorios_para(conn: sqlite3.Connection, fecha: date) -> list[dict]:
             "tipo": "por_vencer" if fila["vencimiento"] >= fecha else "vencida",
         })
 
+    # Los diccionarios por id solo servían para agrupar: se devuelven listas.
+    # Remitente: el del colegio si todo es de uno; el de la red si son varios.
     resultado = []
     for recordatorio in recordatorios.values():
         colegios = list(recordatorio["colegios"].values())
